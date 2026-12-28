@@ -36,6 +36,12 @@ const $=s=>document.querySelector(s),q=new URLSearchParams(location.search),ad=(
 meta.sid=crypto.randomUUID();
 try{let key='web27-'+meta.ad,old=JSON.parse(sessionStorage.getItem(key));if(old&&Date.now()-old.time<1800000)meta.sid=old.sid;sessionStorage.setItem(key,JSON.stringify({sid:meta.sid,time:Date.now()}))}catch{}
 async function send(kind,fields={}){const res=await fetch('/api/web-workshop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...fields,...meta,kind}),keepalive:true,signal:AbortSignal.timeout(27000)});if(!res.ok||!(await res.json()).ok)throw Error()}
+/* Вторая, независимая отправка: заявка сразу в Kosatka. Таблица получает свою копию отдельно.
+   Ответ true только если Kosatka подтвердила; запрос доживает и после ухода со страницы */
+const toKosatka = (d, ms) => Promise.race([
+  fetch('https://os.metaframe.ltd/api/hook/site', {method:'POST', body:new URLSearchParams(d), keepalive:true}).then(r=>r.ok, ()=>false),
+  new Promise(r=>setTimeout(r, ms, false))
+]);
 function visit(){if(document.visibilityState!=='visible')return;document.removeEventListener('visibilitychange',visit);send('visit').catch(()=>{})}
 document.addEventListener('visibilitychange',visit);visit()
 const form=$('#lead'),modal=$('#apply'),msg=$('#msg'),next=$('#next'),back=$('#back'),question=$('#question'),pages=[...document.querySelectorAll('.page')]
@@ -70,7 +76,9 @@ form.onsubmit=async e=>{
  if(!/^[+0-9 ()-]+$/.test(data.phone)||!/^\d{10,15}$/.test(data.phone.replace(/\D/g,''))){msg.textContent='Проверьте номер WhatsApp с кодом страны.';return}
  if(!data.agree){msg.textContent='Подтвердите согласие на обработку данных.';return}
  busy=back.disabled=next.disabled=true;next.textContent='Отправляем…'
- try{await send('lead',data);done=true;show(4)}catch{msg.textContent='Не удалось подтвердить отправку. Проверьте интернет и повторите попытку.';next.textContent='Повторить'}finally{busy=back.disabled=next.disabled=false}
+ const kosatka=toKosatka({kind:'sites',name:data.name,phone:data.phone,act:data.role,exp:data.exp,goal:data.business,ad:meta.ad,trap:data.trap},27000).then(ok=>ok||Promise.reject())
+ // Таблица и Kosatka получают заявку независимо. Подтвердила хотя бы одна: заявка у нас
+ try{await Promise.any([send('lead',data),kosatka]);done=true;show(4)}catch{msg.textContent='Не удалось подтвердить отправку. Проверьте интернет и повторите попытку.';next.textContent='Повторить'}finally{busy=back.disabled=next.disabled=false}
 }
 </script>
 <script src="web-art.js"></script><script>

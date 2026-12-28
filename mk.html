@@ -221,6 +221,7 @@ src="https://www.facebook.com/tr?id=1059782113326849&ev=PageView&noscript=1"
   .back-btn:hover{color:#fff}
   .steps-hint{font-size:12.5px; letter-spacing:.16em; color:#666; text-transform:uppercase; margin-top:10px}
   button.cta{border:none; cursor:pointer; width:100%; font-family:'Source Code Pro',monospace}
+  .mk-err{margin-top:14px; font-size:13px; line-height:1.6; color:#ff8f8a}
   .fineprint{margin-top:18px; font-size:12px; line-height:1.7; color:#777}
 
   /* появление */
@@ -402,6 +403,7 @@ src="https://www.facebook.com/tr?id=1059782113326849&ev=PageView&noscript=1"
           <button class="back-btn" type="button" data-back>&larr; Назад</button>
           <button class="cta" type="submit">Отправить анкету</button>
         </div>
+        <p id="mkErr" class="mk-err" role="alert"></p>
         <p class="fineprint">Нажимая кнопку, ты соглашаешься на обработку данных. После отправки мы напишем тебе в WhatsApp с деталями: дата, время, реквизиты для оплаты.</p>
       </div>
     </form>
@@ -444,18 +446,36 @@ src="https://www.facebook.com/tr?id=1059782113326849&ev=PageView&noscript=1"
   /* ===== НАСТРОЙКИ ФОРМЫ ===== */
   const FORM_ENDPOINT = 'https://script.google.com/macros/s/AKfycbwNR4grh628aZck-sJM4r7BCBAg0GbNJWL5Z-uAAWvgBDRQtjFgB1PJhQFYpxir7O-O/exec';  /* Google Таблица */
 
+  /* Вторая, независимая отправка: заявка сразу в Kosatka. Таблица получает свою копию отдельно.
+     Ответ true только если Kosatka подтвердила; запрос доживает и после ухода со страницы */
+  const within = (req, ms) => Promise.race([req.then(r=>r.ok, ()=>false), new Promise(r=>setTimeout(r, ms, false))]);
+  const toKosatka = (d, ms) => within(fetch('https://os.metaframe.ltd/api/hook/site', {method:'POST', body:new URLSearchParams(d), keepalive:true}), ms);
+
+  /* номер короче 10 цифр ни таблица, ни Kosatka человеку не сопоставят: просим поправить сразу */
+  const phoneEl = document.getElementById('fPhone');
+  const checkPhone = ()=>{ const n = phoneEl.value.replace(/\D/g,'').length; phoneEl.setCustomValidity(!phoneEl.value || (n >= 10 && n <= 15) ? '' : 'Проверь номер: нужен полностью, например +7 700 000 00 00'); };
+  phoneEl.addEventListener('input', checkPhone);
+
+  let sending = false;
+  addEventListener('pageshow', e=>{ if (e.persisted) location.reload(); });  /* вернулись кнопкой «Назад»: форма снова рабочая */
   document.getElementById('mkForm').addEventListener('submit', async e=>{
     e.preventDefault();
+    if (sending) return;
+    const btn = e.target.querySelector('[type=submit]'), err = document.getElementById('mkErr'), label = btn.textContent;
+    const free = msg=>{ sending = false; btn.disabled = false; btn.textContent = label; err.textContent = msg; };
+    sending = true; btn.disabled = true; btn.textContent = 'Отправляем…'; err.textContent = '';
+    if (navigator.onLine === false) return free('Нет интернета. Анкета не отправлена: проверь связь и нажми ещё раз.');
     const f = new FormData(e.target);
     const d = Object.fromEntries(f.entries());
     const depositYes = /Да/.test(d.deposit || '');
+
+    const creative = (new URLSearchParams(window.location.search).get('utm_content') || '').trim().toUpperCase();
 
     if (FORM_ENDPOINT){
       /* в фоне, без ожидания ответа — редирект не тормозит; sendBeacon доживает после ухода со страницы */
       try{
         const body = new URLSearchParams(d);
         // The deployed sheet handler stores goal in F. Keep the suffix in sync with Лист2.
-        const creative = (new URLSearchParams(window.location.search).get('utm_content') || '').trim().toUpperCase();
         if (['K5.2', 'K6.2', 'K7.2', 'K9', 'K10', 'K11'].includes(creative)) {
           body.set('goal', (d.goal || '').trimEnd() + ' [' + creative + ']');
         }
@@ -477,6 +497,13 @@ src="https://www.facebook.com/tr?id=1059782113326849&ev=PageView&noscript=1"
       'Цель: ' + (d.goal||'—') + '\n' +
       'Оплата 9900₸: ' + (d.deposit||'—');
     try{ sessionStorage.setItem('mk_wa_msg', txt); }catch(err){}
+
+    /* ждём Kosatka не дольше 4 секунд. Не ответила: заявка придёт из таблицы, идём дальше.
+       Если не открывается и наш сайт, значит нет связи: остаёмся на анкете, ответы не теряются */
+    const saved = await toKosatka({kind:'video', name:d.name||'', phone:d.phone||'', act:d.work||'', exp:d.exp||'', goal:d.goal||'', ready:d.deposit||'',
+      ad: /^K\d+(\.\d+)?$/.test(creative) ? creative : ''}, 4000);
+    if (!saved && !(await within(fetch('mk-thanks.html', {method:'HEAD', cache:'no-store'}), 6000)))
+      return free('Не удалось отправить. Проверь интернет и нажми ещё раз, ответы сохранены.');
 
     /* конверсия срабатывает на mk-thanks.html; ?d=1 = готов к депозиту */
     location.href = 'mk-thanks.html' + (depositYes ? '?d=1' : '');
