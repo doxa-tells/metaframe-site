@@ -391,6 +391,7 @@ src="https://www.facebook.com/tr?id=1059782113326849&ev=PageView&noscript=1"
     try{ fbq('track','Lead'); }catch(err){}
     try{
       const body = new URLSearchParams(d);
+      body.set('phone', (d.phone || '').replace(/\D/g, ''));  /* «+7 700 …» таблица считает формулой и теряет номер */
       if (!(navigator.sendBeacon && navigator.sendBeacon(FORM_ENDPOINT, body))){
         fetch(FORM_ENDPOINT,{method:'POST',mode:'no-cors',keepalive:true,
           headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body});

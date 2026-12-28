@@ -475,6 +475,7 @@ src="https://www.facebook.com/tr?id=1059782113326849&ev=PageView&noscript=1"
       /* в фоне, без ожидания ответа — редирект не тормозит; sendBeacon доживает после ухода со страницы */
       try{
         const body = new URLSearchParams(d);
+        body.set('phone', (d.phone || '').replace(/\D/g, ''));  /* «+7 700 …» таблица считает формулой и теряет номер */
         // The deployed sheet handler stores goal in F. Keep the suffix in sync with Лист2.
         if (['K5.2', 'K6.2', 'K7.2', 'K9', 'K10', 'K11'].includes(creative)) {
           body.set('goal', (d.goal || '').trimEnd() + ' [' + creative + ']');
